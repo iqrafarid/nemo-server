@@ -1,0 +1,12 @@
+const r=require('express').Router(),auth=require('../middleware/auth'),wrap=require('../utils/wrap'),Chat=require('../models/Chat'),summary=require('../utils/summary'),ai=require('../services/ai');
+r.use(auth);
+r.get('/chats',wrap(async(q,s)=>s.json(await Chat.find({user:q.uid}).select('title updatedAt').sort({updatedAt:-1}))));
+r.get('/chats/:id',wrap(async(q,s)=>s.json(await Chat.findOne({_id:q.params.id,user:q.uid}))));
+r.delete('/chats',wrap(async(q,s)=>{await Chat.deleteMany({user:q.uid});s.json({ok:1})}));
+r.delete('/chats/:id',wrap(async(q,s)=>{await Chat.deleteOne({_id:q.params.id,user:q.uid});s.json({ok:1})}));
+r.post('/chat',wrap(async(q,s)=>{const{chatId,message}=q.body;if(!message)throw Error('Message required');
+ let c=chatId&&await Chat.findOne({_id:chatId,user:q.uid});if(!c)c=new Chat({user:q.uid,title:message.slice(0,40),messages:[]});
+ c.messages.push({role:'user',content:message});const data=await summary(q.uid);delete data.prefs;
+ const past=(await Chat.find({user:q.uid,_id:{$ne:c._id}}).sort({updatedAt:-1}).limit(3)).map(x=>x.title).join('; ');
+ const reply=await ai.reply(c.messages,data,past);c.messages.push({role:'assistant',content:reply});await c.save();s.json({chatId:c._id,reply})}));
+module.exports=r;

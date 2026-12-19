@@ -1,0 +1,16 @@
+const User=require('../models/User'),Tx=require('../models/Transaction'),Budget=require('../models/Budget'),Goal=require('../models/Goal');
+const sum=a=>a.reduce((s,t)=>s+t.amount,0);
+module.exports=async uid=>{const u=await User.findById(uid),p=u.profile||{};const s=new Date();s.setDate(1);s.setHours(0,0,0,0);
+ const tx=await Tx.find({user:uid,date:{$gte:s}}).sort({date:-1}),ex=tx.filter(t=>t.type=='expense');
+ const income=sum(tx.filter(t=>t.type=='income')),expense=sum(ex),byCat={};ex.forEach(t=>byCat[t.category]=(byCat[t.category]||0)+t.amount);
+ const budgets=(await Budget.find({user:uid})).map(b=>({_id:b._id,category:b.category,limit:b.limit,spent:byCat[b.category]||0}));
+ const goals=await Goal.find({user:uid});
+ const est={income:(+p.income||0)+(+p.otherIncome||0),expenses:['rent','groceries','transport','bills','subs','shopping','other','debtPay'].reduce((a,k)=>a+(+p[k]||0),0)};
+ const insights=[],top=Object.entries(byCat).sort((a,b)=>b[1]-a[1])[0];
+ if(top)insights.push(`Your biggest spend this month is ${top[0]} (${Math.round(top[1])}).`);
+ budgets.filter(b=>b.spent>b.limit).forEach(b=>insights.push(`You're over your ${b.category} budget by ${Math.round(b.spent-b.limit)}.`));
+ if(income&&expense>income)insights.push('You are spending more than you earned this month.');else if(income)insights.push(`${Math.round(income-expense)} remains after recorded expenses.`);
+ if(+p.subs>0)insights.push(`Estimated subscriptions: ${p.subs}/month. Worth a review.`);
+ if(est.income&&est.expenses)insights.push(`By your profile you could set aside about ${Math.max(0,Math.round(est.income-est.expenses))} each month.`);
+ if(!insights.length)insights.push('Add a few transactions and I will spot patterns for you.');
+ return{profile:p,prefs:u.prefs,income,expense,balance:income-expense,byCat,budgets,goals,est,insights,recent:tx.slice(0,10)}};
